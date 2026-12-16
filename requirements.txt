@@ -1,0 +1,4 @@
+sympy
+google-genai
+pydantic
+pytest
