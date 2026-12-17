@@ -2,7 +2,8 @@
 
 The LLM is used for:
   - hypotheses: why the student might have made the error; they pick the first ladder rung
-  - explain:    wording for the visual / parallel-example rungs, plus a check problem
+  - explain:    wording for the parallel-example rung, plus a check problem
+                (the visual rung has no LLM: it is a SymPy-built area model, DECISIONS.md §9)
                 (SymPy checks the student's answer to it; the LLM never supplies an answer)
   - transfer:   a new problem of the same type (again, SymPy checks the answer)
   - extract:    the maths inside a free-text reply ("x square plus 6x plus 9 hoga")
@@ -17,8 +18,8 @@ from typing import Literal, Optional, Protocol
 
 from pydantic import BaseModel
 
+from app.gemini import TIMEOUT_S, config, run_with_deadline, tutor_model
 from app.log import log_event
-from app.vision import DEFAULT_MODEL
 
 RUNGS = ("numeric", "visual", "parallel")
 
@@ -40,6 +41,7 @@ class Problem:
 class RungContent:
     explanation: str
     check: Problem | None
+    example: str | None = None    # SymPy text of the problem worked in the explanation, if any
 
 
 class LLMError(Exception):
@@ -72,6 +74,7 @@ class _ProblemOut(BaseModel):
 
 class _RungOut(BaseModel):
     explanation: str
+    example_sympy: Optional[str] = None
     check_problem: Optional[_ProblemOut] = None
 
 
@@ -102,11 +105,16 @@ _EXPLAIN = _CONTEXT + """
 Likely misconceptions (most likely first):
 {hypotheses}
 
-Write a short explanation (under 120 words, plain friendly English, Class 10 level) using
-the "{rung}" representation, aimed at the most likely misconception.
-  visual: describe or draw (plain-text drawing is fine) a picture that shows the idea.
-  parallel: work through a DIFFERENT but similar problem step by step.
+Write a short explanation, AT MOST 80 WORDS, in plain friendly English at Class 10 level,
+using the "{rung}" representation, aimed at the most likely misconception.
+  parallel: work through a DIFFERENT but similar problem step by step, using different
+            numbers from the student's. If the step squares a sum or a difference, use the
+            identity (a + b)^2 = a^2 + 2ab + b^2 (or (a - b)^2 = a^2 - 2ab + b^2): name a and b,
+            then substitute. Never use the word "FOIL".
+  numeric:  show with numbers why the two sides differ.
 Do NOT give the corrected version of the student's own line: they must fix it themselves.
+Do NOT describe a picture or an area model.
+Give the problem you worked in the explanation as SymPy-readable text (example_sympy).
 
 Then give one check problem, similar to the student's but with different numbers, that
 tests the same idea. Give it as text for the student, as SymPy-readable text, and its kind
@@ -149,22 +157,23 @@ class GeminiLLM:
             from google import genai
             client = genai.Client(api_key=key)
         self.client = client
-        self.model = model or os.environ.get("GEMINI_MODEL", DEFAULT_MODEL)
+        self.model = model or tutor_model()
         self.session_id = session_id
 
     def _call(self, purpose: str, prompt: str, schema: type[BaseModel], temperature: float):
-        from google.genai import types
-
         raw, error, start = None, None, time.monotonic()
         try:
-            response = self.client.models.generate_content(
+            # Minimal thinking, one attempt, and a hard deadline (DECISIONS.md §9): the HTTP
+            # timeout alone doesn't bound a slow stream, so the call also runs in a daemon
+            # thread that is abandoned at the deadline. Every caller has a SymPy fallback.
+            response = run_with_deadline(
+                self.client.models.generate_content, TIMEOUT_S,
                 model=self.model,
                 contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=temperature,
-                    response_mime_type="application/json",
-                    response_schema=schema,
-                ),
+                config=config(TIMEOUT_S,
+                              temperature=temperature,
+                              response_mime_type="application/json",
+                              response_schema=schema),
             )
             raw = response.text
             return schema.model_validate_json(raw or "")
@@ -183,7 +192,8 @@ class GeminiLLM:
     def explain(self, rung: str, ctx: dict) -> RungContent:
         out = self._call(f"explain_{rung}", _EXPLAIN.format(rung=rung, **_fmt_ctx(ctx)), _RungOut, 0.4)
         p = out.check_problem
-        return RungContent(out.explanation, Problem(p.problem_text, p.problem_sympy, p.problem_kind) if p else None)
+        return RungContent(out.explanation, Problem(p.problem_text, p.problem_sympy, p.problem_kind) if p else None,
+                           out.example_sympy)
 
     def transfer(self, ctx: dict) -> Problem | None:
         out = self._call("transfer", _TRANSFER.format(**_fmt_ctx(ctx)), _ProblemOut, 0.4)

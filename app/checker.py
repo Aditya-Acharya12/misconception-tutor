@@ -426,6 +426,68 @@ def _table_in_worker(probe: Probe, count: int) -> list[Probe]:
         return []
 
 
+def _square_in_worker(src: str) -> dict | None:
+    """(a + b)^2 or (a - b)^2: the two terms, for the area model and the identity."""
+    try:
+        e = _parse(src)
+        if not (isinstance(e, sp.Pow) and e.exp == 2 and isinstance(e.base, sp.Add) and len(e.base.args) == 2):
+            return None
+        a, b = sorted(e.base.args, key=lambda t: (not t.free_symbols, sp.default_sort_key(t)))
+        minus = bool(b.could_extract_minus_sign())
+        return {"a": str(a), "b": str(b), "a2": str(a**2), "b2": str(b**2), "ab": str(a * b),
+                "minus": minus, "b_size": str(-b if minus else b), "base": str(e.base),
+                "expanded": str(sp.expand(e))}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _equivalent_in_worker(a: str, b: str) -> bool:
+    try:
+        return _is_zero(_parse(a) - _parse(b))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _restates_in_worker(src: str, dst: str, kind: str, text: str) -> bool:
+    """Does `text` say the student's wrong step again (equal to dst, not to src)?"""
+    try:
+        if kind == "expr":
+            parts = [p for p in text.split("=") if p.strip()]
+            for p in parts:
+                e = _parse(p)
+                if _is_zero(e - _parse(dst)) and not _is_zero(e - _parse(src)):
+                    return True
+            return False
+        if "=" not in text:
+            return False
+        _, s_text = _solution_set(text)
+        _, s_dst = _solution_set(dst)
+        _, s_src = _solution_set(src)
+        return _sets_equal(s_text, s_dst) is True and _sets_equal(s_text, s_src) is not True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _problem_key_in_worker(text: str, kind: str) -> str | None:
+    """The same problem up to the letter used: (y+5)^2 and (x+5)^2 get one key."""
+    try:
+        if kind == "equation":
+            lhs, rhs = text.split("=")
+            e = _parse(lhs) - _parse(rhs)
+        else:
+            e = _parse(text)
+        syms = sorted(e.free_symbols, key=str)
+        if len(syms) == 1:
+            e = e.subs(syms[0], sp.Symbol("x"))
+        e = sp.expand(e)
+        if kind == "equation" and e.free_symbols:
+            lead = sp.Poly(e, *sorted(e.free_symbols, key=str)).LC()
+            e = sp.expand(e / lead)
+        return f"{kind}:{sp.srepr(e)}"
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _noop() -> None:
     return None
 
@@ -639,6 +701,25 @@ def correct_line(t: Transition) -> str | None:
 def numeric_table(probe: Probe, count: int) -> list[Probe]:
     """The same comparison at `count` new values (for the numeric rung)."""
     return _run(_table_in_worker, probe, count, default=[]) or []
+
+
+def square_pattern(src: str) -> dict | None:
+    """{a, b, a2, b2, ab, minus} if `src` is (a + b)^2 or (a - b)^2, else None."""
+    return _run(_square_in_worker, src, default=None)
+
+
+def equivalent(a: str, b: str) -> bool:
+    return bool(_run(_equivalent_in_worker, a, b, default=False))
+
+
+def restates_error(t: Transition, text: str) -> bool:
+    """Is the student repeating their wrong step (the broken transition's dst)?"""
+    return bool(_run(_restates_in_worker, t.src, t.dst, t.kind, text, default=False))
+
+
+def problem_key(problem: Line) -> str | None:
+    """A key that is equal for the same problem written with a different letter."""
+    return _run(_problem_key_in_worker, problem.sympy_expr, problem.kind, default=None)
 
 
 def values_match(probe: Probe, numbers: list[str]) -> bool:

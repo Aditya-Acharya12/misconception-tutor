@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Maths tutor</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="app">
+    <header class="brand">
+      <span class="mark" aria-hidden="true">∑</span>
+      <span>Maths tutor</span>
+    </header>
+
+    <!-- 1. Upload -->
+    <section id="screen-upload" class="screen">
+      <h1>Send a photo of your working</h1>
+      <p class="lead">Include the question and every line you wrote, even the ones you're unsure about.</p>
+
+      <label class="drop" id="drop">
+        <input type="file" id="photo" accept="image/*" hidden>
+        <img id="preview" alt="" hidden>
+        <span class="drop-empty" id="drop-empty">
+          <span class="drop-icon" aria-hidden="true">＋</span>
+          <span>Take or choose a photo</span>
+        </span>
+      </label>
+
+      <p class="error" id="upload-error" hidden></p>
+      <button class="primary" id="read-btn" disabled>Read my working</button>
+      <div class="or"><span>or</span></div>
+      <button class="ghost" id="type-btn">Type your working instead</button>
+    </section>
+
+    <!-- 2. Confirm / edit -->
+    <section id="screen-confirm" class="screen" hidden>
+     <div class="split" id="confirm-split">
+      <aside class="side">
+        <img class="photo" id="confirm-photo" alt="Your photo (click to enlarge)" title="Click to enlarge">
+      </aside>
+      <div class="col">
+      <h1 id="confirm-title">Is this what you wrote?</h1>
+      <p class="lead" id="confirm-lead">Fix anything I misread. Don't fix your own mistakes: I need your working exactly as you wrote it.</p>
+
+      <div class="card">
+        <label class="field-label" for="q-maths">Question</label>
+        <p class="q-text" id="q-text" hidden></p>
+        <input id="q-maths" class="maths-input" autocomplete="off" spellcheck="false"
+               placeholder="e.g. (x+3)² or 2x + 5 = 11">
+        <p class="hint" id="q-hint">Just the maths. Leave it empty for a word problem.</p>
+        <p class="flag-note" id="q-flag" hidden></p>
+      </div>
+
+      <div class="card">
+        <span class="field-label">Your working</span>
+        <ol class="lines" id="lines"></ol>
+        <button class="link" id="add-line">+ Add a line</button>
+      </div>
+
+      <div class="keys" aria-label="Maths symbols">
+        <button type="button" data-insert="²">x²</button>
+        <button type="button" data-insert="√">√</button>
+        <button type="button" data-insert="×">×</button>
+        <button type="button" data-insert="±">±</button>
+      </div>
+
+      <p class="error" id="confirm-error" hidden></p>
+      <button class="primary" id="start-btn">Check my working</button>
+      <button class="ghost" id="back-btn">Start again with a photo</button>
+      </div>
+     </div>
+    </section>
+
+    <!-- 3. Chat -->
+    <section id="screen-chat" class="screen" hidden>
+     <div class="split" id="chat-split">
+      <aside class="side">
+        <img class="photo" id="chat-photo" alt="Your photo (click to enlarge)" title="Click to enlarge">
+        <details class="working" open>
+          <summary>Your working</summary>
+          <p class="working-q" id="w-question"></p>
+          <ol class="working-lines" id="w-lines"></ol>
+        </details>
+      </aside>
+      <div class="col">
+      <div class="wide-only">
+        <ol class="progress" id="progress" aria-label="Progress">
+          <li data-step="check">Check line</li>
+          <li data-step="test">Test with numbers</li>
+          <li data-step="fix">Fix</li>
+          <li data-step="practice">Practice</li>
+          <li data-step="done">Done</li>
+        </ol>
+        <ol class="rungs" id="rungs" aria-label="Ways of looking at it" hidden></ol>
+        <details class="thinking" id="thinking">
+          <summary>Show how I'm thinking</summary>
+          <div id="thinking-body"></div>
+        </details>
+      </div>
+      <p class="note" id="word-note" hidden>I checked your algebra, not whether your equation matches the question.</p>
+
+      <div class="chat" id="chat" aria-live="polite"></div>
+
+      <div class="outcome" id="outcome" hidden>
+        <h2 id="outcome-title"></h2>
+        <p id="outcome-body"></p>
+        <button class="primary" id="again-btn">Check another question</button>
+      </div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <div class="keys compact" aria-label="Maths symbols">
+          <button type="button" data-insert="²">x²</button>
+          <button type="button" data-insert="√">√</button>
+          <button type="button" data-insert="×">×</button>
+          <button type="button" data-reply="I don't know">I don't know</button>
+        </div>
+        <div class="send-row">
+          <input id="reply" class="maths-input" placeholder="Type your answer" spellcheck="false">
+          <button class="primary send" id="send-btn" aria-label="Send">Send</button>
+        </div>
+      </form>
+      </div>
+     </div>
+    </section>
+  </main>
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-label="Your photo, full size">
+    <img id="lightbox-img" alt="Your photo, full size">
+    <button class="lightbox-close" id="lightbox-close" aria-label="Close">×</button>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

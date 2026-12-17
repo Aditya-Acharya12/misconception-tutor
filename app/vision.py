@@ -16,9 +16,9 @@ from typing import Literal, Optional
 from pydantic import BaseModel, ValidationError
 
 from app.checker import Line, readable
+from app.gemini import TRANSCRIBE_TIMEOUT_S, config, run_with_deadline, transcribe_model
 from app.log import log_event
 
-DEFAULT_MODEL = "gemini-3.5-flash"   # override with GEMINI_MODEL; shared by the tutor (app/llm.py)
 PROMPT_VERSION = "transcribe-v1"
 REVIEW_BELOW = 0.8                   # lines under this confidence are highlighted for the student
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -124,6 +124,13 @@ def _to_payload(t: Transcription) -> dict:
     return {"question": question, "lines": lines}
 
 
+def _cache_file(sha: str, model: str) -> Path:
+    """One file per photo, model and prompt version: the same photo is never sent twice,
+    but a new model or prompt gets a fresh transcription. Only the response is stored."""
+    root = Path(os.environ.get("TRANSCRIBE_CACHE") or Path(__file__).resolve().parent.parent / "cache" / "transcriptions")
+    return root / f"{sha}_{model}_{PROMPT_VERSION}.json"
+
+
 def transcribe(image: bytes, mime_type: str, session_id: str | None = None,
                client=None, model: str | None = None) -> dict:
     """Photo -> {question: {...}, lines: [...]}. Raises TranscriptionError on any failure."""
@@ -134,23 +141,39 @@ def transcribe(image: bytes, mime_type: str, session_id: str | None = None,
 
     from google.genai import types
 
-    model = model or os.environ.get("GEMINI_MODEL", DEFAULT_MODEL)
+    model = model or transcribe_model()
+    sha = hashlib.sha256(image).hexdigest()
+    cached = _cache_file(sha, model)
+    if cached.exists():
+        try:
+            result = _to_payload(Transcription.model_validate_json(cached.read_text(encoding="utf-8")))
+            log_event("transcription_cache_hit", session_id=session_id, model=model,
+                      prompt_version=PROMPT_VERSION, image_sha256=sha)
+            return result
+        except (OSError, ValidationError):
+            pass                                   # unreadable cache entry: transcribe again
+
     raw, error, start = None, None, time.monotonic()
     try:
         client = client or _default_client()
-        response = client.models.generate_content(
+        response = run_with_deadline(
+            client.models.generate_content, TRANSCRIBE_TIMEOUT_S + 5,
             model=model,
-            contents=[types.Part.from_bytes(data=image, mime_type=mime_type),
-                      "Transcribe this page."],
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                temperature=0,
-                response_mime_type="application/json",
-                response_schema=Transcription,
-            ),
+            contents=[types.Part.from_bytes(data=image, mime_type=mime_type), "Transcribe this page."],
+            config=config(TRANSCRIBE_TIMEOUT_S,
+                   system_instruction=SYSTEM_PROMPT,
+                   temperature=0,
+                   response_mime_type="application/json",
+                   response_schema=Transcription),
         )
         raw = response.text
-        return _to_payload(Transcription.model_validate_json(raw or ""))
+        result = _to_payload(Transcription.model_validate_json(raw or ""))
+        try:
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            cached.write_text(raw, encoding="utf-8")
+        except OSError:
+            pass                                   # caching is an optimisation only
+        return result
     except TranscriptionError as e:
         error = str(e)
         raise
@@ -167,7 +190,7 @@ def transcribe(image: bytes, mime_type: str, session_id: str | None = None,
             session_id=session_id,
             model=model,
             prompt_version=PROMPT_VERSION,
-            image_sha256=hashlib.sha256(image).hexdigest(),   # the photo itself is never logged
+            image_sha256=sha,                     # the photo itself is never logged
             image_bytes=len(image),
             mime_type=mime_type,
             latency_s=round(time.monotonic() - start, 3),

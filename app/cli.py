@@ -12,7 +12,7 @@ import sys
 
 from app.checker import Line, pretty
 from app.llm import GeminiLLM, OfflineLLM
-from app.tutor import TERMINAL, Tutor
+from app.tutor import TERMINAL, Tutor, superscripts
 
 E, EQ, SOL, AUX = (lambda s, k=k: Line(s, k) for k in ("expr", "equation", "solutions", "aux"))
 
@@ -46,6 +46,22 @@ def _ask_lines() -> tuple[str, Line | None, list[Line]]:
     return (q or "(word problem)"), question, lines
 
 
+def draw_area_model(w: dict) -> str:
+    """Text version of the area model (the UI will draw it as SVG)."""
+    (tl, tr), (bl, br) = w["cells"]
+    width = max(len(c) for c in (tl, tr, bl, br, w["side_a"], w["side_b"])) + 2
+    col = lambda t: t.center(width)   # noqa: E731
+    pad = " " * (len(max(w["side_a"], w["side_b"], key=len)) + 1)
+    rule = pad + "+" + "-" * width + "+" + "-" * width + "+"
+    label = lambda t: t.rjust(len(pad) - 1) + " "   # noqa: E731
+    return "\n".join([
+        pad + " " + col(w["side_a"]) + " " + col(w["side_b"]),
+        rule, label(w["side_a"]) + "|" + col(tl) + "|" + col(tr) + "|",
+        rule, label(w["side_b"]) + "|" + col(bl) + "|" + col(br) + "|",
+        rule,
+    ])
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--case", choices=sorted(CASES, key=int))
@@ -63,7 +79,7 @@ def main() -> None:
     question_text, question, lines = CASES[args.case] if args.case else _ask_lines()
     print(f"\nQuestion: {question_text}")
     for i, ln in enumerate(lines, start=1):
-        print(f"  {i}. {pretty(ln.sympy_expr)}")
+        print(f"  {i}. {superscripts(pretty(ln.sympy_expr))}")
     print()
 
     tutor = Tutor(llm)
@@ -71,6 +87,8 @@ def main() -> None:
     while True:
         for m in msgs:
             print(f"tutor> {m}")
+        if session.widget and session.widget.get("type") == "area_model":
+            print(draw_area_model(session.widget))
         if session.state in TERMINAL:
             break
         try:

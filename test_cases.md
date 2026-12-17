@@ -8,7 +8,7 @@
 8. Word problem with the equation set up wrong (expected to fail)
 
 ## Added after plan review
-9. Miscopied question (2x+5=11 copied as 2x+5=17, then solved correctly)
+9. Miscopied question plus a second slip (question 3x − 4 = 11 copied as 3x − 4 = 17, then 3x → 2x = 21, x = 7). This also covers "two errors in one solution".
 10. x² = 9 → x = 3 (loses the negative root)
 11. Alternative correct method (completing the square instead of the formula; must not be flagged)
 12. Probe reply is "idk" or in Hinglish

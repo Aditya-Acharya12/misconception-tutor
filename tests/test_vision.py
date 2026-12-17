@@ -18,6 +18,9 @@ PNG = b"\x89PNG\r\n\x1a\nfake-image-bytes"
 @pytest.fixture(autouse=True)
 def _log_to_tmp(tmp_path, monkeypatch):
     monkeypatch.setenv("TUTOR_LOG", str(tmp_path / "run.jsonl"))
+    monkeypatch.setenv("TRANSCRIBE_CACHE", str(tmp_path / "cache"))
+    for var in ("GEMINI_MODEL", "GEMINI_TRANSCRIBE_MODEL", "GEMINI_TUTOR_MODEL"):
+        monkeypatch.delenv(var, raising=False)
 
 
 class FakeClient:
@@ -136,3 +139,43 @@ def test_every_call_is_logged_with_hash_not_image(tmp_path):
     assert rec["raw_response"] == raw and rec["error"] is None
     assert len(rec["image_sha256"]) == 64 and rec["image_bytes"] == len(PNG)
     assert "fake-image-bytes" not in json.dumps(rec)
+
+
+# ---------------------------------------------------------------- cache and per-task models
+def test_same_photo_twice_makes_one_api_call(tmp_path):
+    client = FakeClient(gemini_json([line("(x+3)^2 = x^2 + 9")]))
+    first = transcribe(PNG, "image/png", client=client, model="m")
+    second = transcribe(PNG, "image/png", client=client, model="m")
+    assert first == second and len(client.calls) == 1
+    events = [r["event"] for r in log_records(tmp_path)]
+    assert events == ["llm_call", "transcription_cache_hit"]
+
+
+def test_cache_is_per_photo_and_per_model():
+    client = FakeClient(gemini_json([line("(x+3)^2 = x^2 + 9")]))
+    transcribe(PNG, "image/png", client=client, model="m")
+    transcribe(PNG + b"other", "image/png", client=client, model="m")
+    transcribe(PNG, "image/png", client=client, model="other-model")
+    assert len(client.calls) == 3
+
+
+def test_failed_transcription_is_not_cached():
+    bad = FakeClient("not json")
+    with pytest.raises(TranscriptionError):
+        transcribe(PNG, "image/png", client=bad, model="m")
+    good = FakeClient(gemini_json([line("x = 1", "solutions")], "x = 1", "equation"))
+    transcribe(PNG, "image/png", client=good, model="m")
+    assert len(good.calls) == 1
+
+
+def test_each_task_has_its_own_model(monkeypatch):
+    from app import gemini
+    assert gemini.transcribe_model() == gemini.TRANSCRIBE_MODEL and gemini.tutor_model() == gemini.TUTOR_MODEL
+    monkeypatch.setenv("GEMINI_MODEL", "both")
+    assert gemini.transcribe_model() == gemini.tutor_model() == "both"
+    monkeypatch.setenv("GEMINI_TRANSCRIBE_MODEL", "t")
+    monkeypatch.setenv("GEMINI_TUTOR_MODEL", "u")
+    assert (gemini.transcribe_model(), gemini.tutor_model()) == ("t", "u")
+    client = FakeClient(gemini_json([line("x = 1", "solutions")], "x = 1", "equation"))
+    transcribe(PNG, "image/png", client=client)
+    assert client.calls[0]["model"] == "t"
