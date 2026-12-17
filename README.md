@@ -75,16 +75,16 @@ tests/test_vision.py  transcription with a fake Gemini client (cache, models, er
 tests/test_tutor.py   state machine with scripted student replies and a fake LLM
 tests/test_server.py  API end to end with a fake transcription and a fake LLM
 photos/               the 11 test-case photos
-test_cases.md         the test cases
+TEST_CASES.md         the test cases
 DECISIONS.md          design decisions and the results of real-model runs
-claude.md             project rules for the coding assistant
-brief.md              the assignment brief
+CLAUDE.md             project rules for the coding assistant
+BRIEF.md              the assignment brief (paraphrased)
 requirements.txt      pinned dependencies
 ```
 
 ## Test cases and results
 
-The test cases are in [test_cases.md](test_cases.md). The table below is copied from [DECISIONS.md §10](DECISIONS.md). It shows all 11 photos transcribed with `gemini-3.5-flash-lite`; each took 2.4–5.2 s, and no line was flagged.
+The test cases are in [TEST_CASES.md](TEST_CASES.md). The table below is copied from [DECISIONS.md §10](DECISIONS.md). It shows all 11 photos transcribed with `gemini-3.5-flash-lite`; each took 2.4–5.2 s, and no line was flagged.
 
 | Case | Kept the mistake? | Checker | As expected? |
 |---|---|---|---|
